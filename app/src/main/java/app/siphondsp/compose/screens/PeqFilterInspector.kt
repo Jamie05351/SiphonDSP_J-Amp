@@ -80,14 +80,14 @@ internal val PeqInspectorWidth = 275.dp
 /** Kept clear between the inspector and the screen's right edge, which the recessed screen's
  *  bezel overhangs: nothing to press there. */
 internal val PeqEdgeGutter = 24.dp
-private val InspectorRowHeight = 40.dp
-private val InspectorLabelWidth = 40.dp
+internal val InspectorRowHeight = 40.dp
+internal val InspectorLabelWidth = 40.dp
 private val HeaderButtonWidth = 36.dp
-private val TargetGap = 6.dp
+internal val TargetGap = 6.dp
 // The panel and its buttons: near-black, as the app's panels are, not the lighter control grey.
-private val InspectorPanelFill = Color(0xFF0B0D12)
-private val InspectorPanelEdge = Color(0xFF1E2430)
-private val InspectorButtonFill = Color(0xFF151820)
+internal val InspectorPanelFill = Color(0xFF0B0D12)
+internal val InspectorPanelEdge = Color(0xFF1E2430)
+internal val InspectorButtonFill = Color(0xFF151820)
 
 /** One-tap Q values: Butterworth, 1.0, one octave, 2.0 and a third of an octave. */
 private val QPresets = listOf(0.71, 1.0, 1.41, 2.0, 4.3)
@@ -197,7 +197,7 @@ internal fun PeqSelectedFilter(
 }
 
 @Composable
-private fun InspectorParameter(label: String, control: @Composable () -> Unit) {
+internal fun InspectorParameter(label: String, control: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Color(0xFFC9CCCF), fontSize = 14.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.width(InspectorLabelWidth))
@@ -239,7 +239,7 @@ private fun FilterActionsRow(holder: PeqStateHolder, index: Int, band: Parametri
 
 /** A small square button in the filter header (previous, next, close). */
 @Composable
-private fun HeaderButton(glyph: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun HeaderButton(glyph: String, description: String, enabled: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
         Modifier.width(HeaderButtonWidth).height(44.dp).alpha(if (enabled) 1f else .4f).clip(RoundedCornerShape(8.dp)).background(InspectorButtonFill)
@@ -279,7 +279,7 @@ private fun SegmentOption(
 }
 
 @Composable
-private fun SmallButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
+internal fun SmallButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, selected: Boolean = false) {
     val source = remember { MutableInteractionSource() }
     Box(
         modifier.clip(RoundedCornerShape(6.dp)).background(if (selected) PeqControlBlue else InspectorButtonFill)
@@ -351,7 +351,7 @@ private fun bandwidthLabel(band: ParametricEqBand): String? = when (band.filterT
 internal fun formatFrequency(hz: Double): String =
     if (hz >= 1000.0) "${formatPeqValue(hz / 1000.0)} kHz" else "${formatPeqValue(hz)} Hz"
 
-private fun signed(value: Double): String = (if (value > 0) "+" else "") + formatPeqValue(value)
+internal fun signed(value: Double): String = (if (value > 0) "+" else "") + formatPeqValue(value)
 
 // --- filter bar -----------------------------------------------------------------------------------
 

@@ -110,7 +110,10 @@ internal fun PeqWorkspaceLayout(holder: PeqStateHolder, showSpectrum: Boolean = 
                 },
                 toolbarHeight = PeqToolbarHeight,
             ) {
-                if (ampEq) AmpEqPage(Modifier.fillMaxSize()) else ParametricEqScreen(
+                if (ampEq) AmpEqPage(
+                    Modifier.fillMaxSize().testTag("amp-eq-content-frame")
+                        .padding(start = PeqContentInset, end = PeqContentInset, top = 2.dp),
+                ) else ParametricEqScreen(
                     holder,
                     Modifier.fillMaxSize().testTag("peq-content-frame")
                         .padding(start = PeqContentInset, end = PeqContentInset, top = 2.dp),
@@ -165,15 +168,19 @@ private fun PeqToolbar(holder: PeqStateHolder, headUnit: Boolean, onAmp: () -> U
     }
 }
 
-/** The toolbar while the PEQ shows the amp's EQ: only the switch back, where the Pre EQ label ends. */
+/**
+ * The toolbar while the PEQ shows the amp's EQ: the switch back, then the amp output picker (with
+ * its ⋯ menu) where the Pre EQ's actions and label are.
+ */
 @Composable
 private fun AmpEqToolbar(headUnit: Boolean, onPre: () -> Unit) {
     Row(
         Modifier.fillMaxSize().padding(end = if (headUnit) 38.dp else 12.dp),
-        horizontalArrangement = Arrangement.End,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         EqSourceSwitch(amp = true, onSelect = { if (!it) onPre() })
+        AmpEqOutputPicker(Modifier.width(if (headUnit) 380.dp else 300.dp).height(PeqToolbarControlHeight))
     }
 }
 

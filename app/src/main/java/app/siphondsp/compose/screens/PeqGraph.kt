@@ -264,6 +264,10 @@ fun PeqGraph(
     houseCurve: HouseCurve? = null,
     showHouseCurve: Boolean = true,
     onShowHouseCurveChange: ((Boolean) -> Unit)? = null,
+    // The bank key at the legend's left, and whether the L / R sum key shows at its right (off
+    // where one curve is drawn, as for an amp output's EQ).
+    legendTitle: String = "PRE EQ",
+    showSumKey: Boolean = true,
 ) {
     // The full PEQ page needs only its axis labels at the left and a small edge at the right.
     // Other graph callers retain their original geometry, including room for gain meters.
@@ -446,6 +450,8 @@ fun PeqGraph(
                 baselineKey = System.identityHashCode(carBaseline),
                 house = house,
                 houseShown = showHouseCurve,
+                legendTitle = legendTitle,
+                showSumKey = showSumKey,
             )
             drawIntoCanvas { canvas ->
                 renderPeqGraph(
@@ -631,6 +637,7 @@ private fun renderStaticLayers(bg: Canvas, fg: Canvas, ctx: PeqDrawContext) {
     drawLegend(
         fg, g, ctx.paints, ctx.density, ctx.mode,
         house = houseItem, houseShown = ctx.houseShown, houseHit = ctx.model.houseLegendHit, housePaint = ctx.glass.houseCurvePaint, controlsInsetDp = ctx.legendControlsInsetDp,
+        title = ctx.legendTitle, showSumKey = ctx.showSumKey,
     )
     drawVignette(fg, ctx)
 }
@@ -700,6 +707,8 @@ private fun drawLegend(
     houseHit: RectF? = null,
     housePaint: Paint? = null,
     controlsInsetDp: Float = 0f,
+    title: String = "PRE EQ",
+    showSumKey: Boolean = true,
 ) {
     houseHit?.setEmpty()
     val baseline = g.top - 8f * density
@@ -720,14 +729,14 @@ private fun drawLegend(
             var x = g.left
             run {
                 val paint = tinted(p.bankColorFull)
-                val label = "PRE EQ"
+                val label = title
                 if (x + paint.measureText(label) <= legendRight) {
                     nc.drawText(label, x, baseline, paint)
                     x += paint.measureText(label) + 14f * density
                 }
             }
             // A compact graph keeps the key that fits; the channel buttons provide the rest.
-            if (legendRight - x < 150f * density) return
+            if (!showSumKey || legendRight - x < 150f * density) return
             val focusLabel = "SUM"
             val focusColor = SumCurveColor
             val sample = 20f * density
@@ -1541,6 +1550,8 @@ private class PeqDrawContext(
     val house: HouseOverlay? = null,
     /** The legend toggle: draw [house] or only its (dimmed) legend item. */
     val houseShown: Boolean = true,
+    val legendTitle: String = "PRE EQ",
+    val showSumKey: Boolean = true,
 ) {
     val curves: BmwResponseCurves get() = model.curves
 

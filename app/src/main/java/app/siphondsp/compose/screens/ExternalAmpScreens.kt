@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.siphondsp.amp.AmpConnection
-import app.siphondsp.amp.AmpEqBand
 import app.siphondsp.amp.AmpLink
 import app.siphondsp.amp.AmpOutput
 import app.siphondsp.amp.AmpState
@@ -78,7 +75,7 @@ private val Dim = Color(0xFF9AA3AE)
 private val Warn = Color(0xFFFFB020)
 
 @Composable
-private fun rememberAmpState(): AmpState {
+internal fun rememberAmpState(): AmpState {
     val context = LocalContext.current
     remember { AmpLink.init(context) }
     val state by AmpLink.state.collectAsStateWithLifecycle()
@@ -358,91 +355,6 @@ private fun FilterPanel(
             onPreview = { v -> onChange(freq, type, (v / 6f).roundToInt() - 1) },
             onCommit = { v -> onChange(freq, type, (v / 6f).roundToInt() - 1) },
         )
-    }
-}
-
-// ---------------------------------------------------------------- EQ: 31 bands per output
-
-/** PEQ's AMP view: the selected output's 31 parametric bands, one row each. */
-@Composable
-fun AmpEqPage(modifier: Modifier = Modifier) = BmwDspTheme {
-    val state = rememberAmpState()
-    val selected = AmpSelection.output
-    val onSelect: (Int) -> Unit = { AmpSelection.output = it }
-    AmpOutputsOr(state, modifier) {
-        OutputStrip(state, selected, onSelect, DspColors.Peq) { o ->
-            val active = o.bands.count { it.level != Dtx480e.EQ_LEVEL_FLAT }
-            if (active == 0) "flat" else "$active bands"
-        }
-        val out = state.outputs[selected] ?: return@AmpOutputsOr
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("#", color = Dim, fontSize = CarUi.MinDenseText, modifier = Modifier.width(BandLabelWidth))
-            Text("FREQUENCY", color = Dim, fontSize = CarUi.MinDenseText, modifier = Modifier.width(BandStepperWidth))
-            Text("GAIN", color = Dim, fontSize = CarUi.MinDenseText, modifier = Modifier.width(BandStepperWidth))
-            Text("WIDTH (OCT)", color = Dim, fontSize = CarUi.MinDenseText, modifier = Modifier.weight(1f))
-            GlassChip(
-                "FLAT",
-                { AmpLink.setOutput(selected) { o -> o.copy(bands = o.bands.map { it.copy(level = Dtx480e.EQ_LEVEL_FLAT) }) } },
-                arrow = false,
-            )
-        }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(Dtx480e.EQ_BANDS, key = { it }) { b ->
-                EqBandRow(b, out.bands[b]) { AmpLink.setBand(selected, b, it) }
-            }
-        }
-    }
-}
-
-private val BandLabelWidth = 44.dp
-private val BandBoxWidth = 76.dp
-private val BandStepperWidth = 172.dp
-
-@Composable
-private fun EqBandRow(index: Int, band: AmpEqBand, onChange: (AmpEqBand) -> Unit) {
-    val flat = band.level == Dtx480e.EQ_LEVEL_FLAT
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("${index + 1}", color = if (flat) Dim else DspColors.Peq, fontSize = CarUi.MinText, fontWeight = FontWeight.Bold, modifier = Modifier.width(BandLabelWidth))
-        ValueStepper(
-            label = "Band ${index + 1} frequency",
-            value = band.freqHz.toFloat(),
-            valueRange = 20f..20_000f,
-            step = 1f,
-            unit = "Hz",
-            accentColor = DspColors.Peq,
-            boxWidth = BandBoxWidth,
-            textSize = 17.sp,
-            onPreview = { onChange(band.withFreq(it.roundToInt())) },
-            onCommit = { onChange(band.withFreq(it.roundToInt())) },
-            modifier = Modifier.width(BandStepperWidth),
-        )
-        ValueStepper(
-            label = "Band ${index + 1} gain",
-            value = band.gainDb,
-            valueRange = -20f..20f,
-            step = 0.1f,
-            unit = "dB",
-            accentColor = DspColors.BandMagenta,
-            boxWidth = BandBoxWidth,
-            textSize = 17.sp,
-            onPreview = { onChange(band.withGainDb(it)) },
-            onCommit = { onChange(band.withGainDb(it)) },
-            modifier = Modifier.width(BandStepperWidth),
-        )
-        ValueStepper(
-            label = "Band ${index + 1} width",
-            value = band.octaves,
-            valueRange = 0.09f..3.00f,
-            step = 0.01f,
-            unit = "oct",
-            accentColor = DspColors.Peq,
-            boxWidth = BandBoxWidth,
-            textSize = 17.sp,
-            onPreview = { onChange(band.withOctaves(it)) },
-            onCommit = { onChange(band.withOctaves(it)) },
-            modifier = Modifier.width(BandStepperWidth),
-        )
-        Text("Q ${fmt(band.q, 2)}", color = Dim, fontSize = CarUi.MinDenseText, maxLines = 1)
     }
 }
 

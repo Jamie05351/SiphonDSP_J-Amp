@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.view.drawToBitmap
@@ -63,6 +65,7 @@ class AmpPagesRenderTest {
 
     @Before
     fun connected() {
+        AmpSelection.output = 0
         AmpLink.showForTest(
             AmpState(
                 connection = AmpConnection.READY,
@@ -121,9 +124,28 @@ class AmpPagesRenderTest {
         saveRender("$prefix-xover")
         close()
 
-        open { AmpEqPage() }
-        compose.onNodeWithText("WIDTH (OCT)").assertExists()
+        val c = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        controller = c
+        val holder = app.siphondsp.compose.state.PeqStateHolder(c.get())
+        c.get().setContent {
+            BmwDspTheme { CompositionLocalProvider(LocalAppNavigator provides navigator) { PeqWorkspaceLayout(holder, showSpectrum = false) } }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("AMP").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("amp-eq-graph").assertExists()
+        compose.onNodeWithTag("amp-eq-band-bar").assertExists()
         saveRender("$prefix-eq")
+        compose.onNodeWithText("1 FL TW").assertExists()
+        // A band chip opens its quick-edit panel; the toolbar's › moves to the next output.
+        compose.onNodeWithContentDescription("Band 1").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("amp-eq-band-editor").assertExists()
+        compose.onNodeWithText("BAND 1").assertExists()
+        saveRender("$prefix-eq-band")
+        compose.onNodeWithContentDescription("Next output").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("2 FR TW").assertExists()
     }
 
     @Test
