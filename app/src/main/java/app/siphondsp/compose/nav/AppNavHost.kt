@@ -32,6 +32,9 @@ import app.siphondsp.compose.controls.ArtPagerFinder
 import app.siphondsp.compose.controls.DspPagerArrows
 import app.siphondsp.compose.controls.DspColors
 import app.siphondsp.compose.controls.WorkspaceArt
+import app.siphondsp.compose.screens.AmpConnectPage
+import app.siphondsp.compose.screens.AmpCrossoverPage
+import app.siphondsp.compose.screens.AmpOutputPage
 import app.siphondsp.compose.screens.CompressorBandsPage
 import app.siphondsp.compose.screens.CompressorVisualiserPage
 import app.siphondsp.compose.screens.ConvolverScreen
@@ -77,16 +80,16 @@ object Routes {
         "$ONBOARDING?$ARG_FIX_PERMS=$fixPerms&$ARG_REDO_ADB_SETUP=$redoAdbSetup"
 
     /** Alignment: the virtual centre (delay, phase and all-pass are the DTX480E's now). */
-    const val ALIGNMENT_PAGE_COUNT = 1
+    const val ALIGNMENT_PAGE_COUNT = 2
 
     /** Dynamics: the overview, then one Bands page (a selector picks the band). */
     const val DYNAMICS_PAGE_COUNT = 2
 
     /** Tilt (the crossovers are the DTX480E's now). */
-    const val CROSSOVER_PAGE_COUNT = 1
+    const val CROSSOVER_PAGE_COUNT = 2
 
     /** Output: the end-of-chain stages, the convolver, then Deep bass (after the master volume). */
-    const val OUTPUT_PAGE_COUNT = 3
+    const val OUTPUT_PAGE_COUNT = 4
 
     internal const val ARG_PAGE = "page"
 
@@ -263,7 +266,7 @@ internal fun AlignmentWorkspace(startPage: Int) {
             if (LocalContext.current.isHeadUnitDisplay()) {
                 ArtPagerFinder(
                     pagerState = pagerState,
-                    labels = listOf("CENTRE"),
+                    labels = listOf("CENTRE", "AMP"),
                     frac = WorkspaceArt.finder3,
                     selected = pagerState.currentPage,
                     onSelect = { page -> scope.launch { pagerState.scrollToPage(page) } },
@@ -275,19 +278,30 @@ internal fun AlignmentWorkspace(startPage: Int) {
             }
         },
     ) {
-        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
-            VirtualCentreScreen()
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
+            when (page) {
+                0 -> VirtualCentreScreen()
+                // The DTX480E's per-output level, delay and polarity (the old per-band alignment's job).
+                else -> AmpOutputPage()
+            }
         }
     }
 }
 
 @Composable
 internal fun CrossoverWorkspace() {
+    val pagerState = rememberPagerState { Routes.CROSSOVER_PAGE_COUNT }
     Workspace(
         current = DspDestination.CROSSOVER_TILT,
-        toolbarActions = { PagerControls(rememberPagerState { Routes.CROSSOVER_PAGE_COUNT }, listOf("TILT"), WorkspaceArt.finder3, DspColors.Xover) },
+        toolbarActions = { PagerControls(pagerState, listOf("TILT", "AMP"), WorkspaceArt.finder3, DspColors.Xover) },
     ) {
-        CrossoverTiltPage()
+        HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.Top) { page ->
+            when (page) {
+                0 -> CrossoverTiltPage()
+                // The DTX480E's per-output high and low pass: the crossover lives in the amp now.
+                else -> AmpCrossoverPage()
+            }
+        }
     }
 }
 
@@ -317,13 +331,15 @@ internal fun OutputWorkspace() {
     val pagerState = rememberPagerState { Routes.OUTPUT_PAGE_COUNT }
     Workspace(
         current = DspDestination.OUTPUT,
-        toolbarActions = { PagerControls(pagerState, listOf("OUTPUT", "CONVOLVER", "DEEP BASS"), WorkspaceArt.finder3, DspColors.Output) },
+        toolbarActions = { PagerControls(pagerState, listOf("OUTPUT", "CONVOLVER", "DEEP BASS", "AMP"), WorkspaceArt.finder4, DspColors.Output) },
     ) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             when (page) {
                 0 -> HeadroomOutputScreen()
                 1 -> ConvolverScreen()
-                else -> DeepBassScreen()
+                2 -> DeepBassScreen()
+                // The DTX480E itself: connect, source, its main volume and mute.
+                else -> AmpConnectPage()
             }
         }
     }
