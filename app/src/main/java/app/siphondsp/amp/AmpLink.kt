@@ -97,16 +97,17 @@ object AmpLink {
     val state: StateFlow<AmpState> = _state.asStateFlow()
 
     private lateinit var appContext: Context
-    private var gatt: BluetoothGatt? = null
-    private var writeChar: BluetoothGattCharacteristic? = null
+    // Set on the main thread, read on the binder threads the GATT callbacks run on.
+    @Volatile private var gatt: BluetoothGatt? = null
+    @Volatile private var writeChar: BluetoothGattCharacteristic? = null
     private var session: Job? = null
     private var scanStop: Job? = null
 
     private val reader = Dtx480eFrameReader()
     private val replies = Channel<Dtx480eFrameReader.Event>(Channel.UNLIMITED)
     private val gattOp = Mutex()
-    private var opDone: CompletableDeferred<Boolean>? = null
-    private var ready: CompletableDeferred<Boolean>? = null
+    @Volatile private var opDone: CompletableDeferred<Boolean>? = null
+    @Volatile private var ready: CompletableDeferred<Boolean>? = null
 
     private val queueLock = Any()
     private val queue = LinkedHashMap<Long, Dtx480eRequest>()
@@ -228,22 +229,34 @@ object AmpLink {
     /** Lets writes go to an amp whose firmware string isn't the DTX480E's. */
     fun allowUnknownDevice() = _state.update { it.copy(unrecognised = false) }
 
+    /**
+     * Drops the link [g] belongs to, unless a reconnect has replaced it by the time this runs:
+     * a late callback from an old connection must never close the new one.
+     */
+    private fun dropLater(g: BluetoothGatt, message: () -> String) {
+        scope.launch { if (g == gatt) disconnect(message()) }
+    }
+
+    // Every callback first checks that [g] is the current connection: after a disconnect and a
+    // quick reconnect, an old connection's late callback would otherwise set the new one's write
+    // characteristic, complete its setup early or feed its reply stream.
     private val gattCallback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             if (g != gatt) return
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 g.discoverServices()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                scope.launch { disconnect(if (_state.value.ready) "The amp disconnected" else "Couldn't connect ($status)") }
+                dropLater(g) { if (_state.value.ready) "The amp disconnected" else "Couldn't connect ($status)" }
             }
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            if (g != gatt) return
             val service = g.getService(SERVICE)
             val write = service?.getCharacteristic(WRITE)
             val notify = service?.getCharacteristic(NOTIFY)
             if (status != BluetoothGatt.GATT_SUCCESS || write == null || notify == null) {
-                scope.launch { disconnect("This device isn't a DTX480E (no control service)") }
+                dropLater(g) { "This device isn't a DTX480E (no control service)" }
                 return
             }
             writeChar = write
@@ -266,19 +279,23 @@ object AmpLink {
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            if (g != gatt) return
             ready?.complete(true)
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            if (g != gatt) return
             opDone?.complete(status == BluetoothGatt.GATT_SUCCESS)
         }
 
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
+            if (g != gatt) return
             received(characteristic, value)
         }
 
         @Deprecated("Before Android 13")
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+            if (g != gatt) return
             @Suppress("DEPRECATION")
             received(characteristic, characteristic.value ?: return)
         }
