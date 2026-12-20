@@ -12,8 +12,14 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.os.Build
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
@@ -22,6 +28,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -39,7 +46,8 @@ import java.util.UUID
 /** Where the link to the amp is. */
 enum class AmpConnection { IDLE, SCANNING, CONNECTING, LOADING, READY }
 
-data class AmpDevice(val name: String, val address: String)
+/** An amp to connect to: a Bluetooth address, or with [usb] the amp's USB port (address is its device path). */
+data class AmpDevice(val name: String, val address: String, val usb: Boolean = false)
 
 /** Everything the amp pages show, from [AmpLink.state]. */
 data class AmpState(
@@ -73,14 +81,16 @@ data class AmpState(
 }
 
 /**
- * The Bluetooth LE link to the DTX480E: scan, connect, read everything, then keep the amp in step
+ * The link to the DTX480E, over Bluetooth LE or its USB port (the same frames either way: see
+ * [Dtx480eHid]): connect, read everything, then keep the amp in step
  * with the pages' edits. One request is in flight at a time, as with the amp's own app: each waits
  * for the amp's answer, is resent on an error answer or a 3 s silence, and five failures in a row
  * drop the link. Edits to the same block replace each other while queued, so holding a stepper
  * sends the latest value, not every step. When idle the link polls the amp's status (source,
  * volume, mute), which its remote and knob also change.
  *
- * App-wide, so leaving the amp pages keeps the connection.
+ * USB is preferred: plugging the amp in connects it by USB, replacing a Bluetooth link, and
+ * unplugging it drops the link. App-wide, so leaving the amp pages keeps the connection.
  */
 @SuppressLint("MissingPermission") // Every Bluetooth call is behind hasPermissions().
 object AmpLink {
@@ -93,6 +103,7 @@ object AmpLink {
     private const val KEY_ADDRESS = "address"
     private const val KEY_NAME = "name"
     private const val KEY_LINKS = "links"
+    private const val ACTION_USB_PERMISSION = "app.siphondsp.amp.USB_PERMISSION"
 
     private const val REPLY_TIMEOUT_MS = 3_000L
     private const val ATTEMPTS = 5
@@ -112,6 +123,7 @@ object AmpLink {
     // Set on the main thread, read on the binder threads the GATT callbacks run on.
     @Volatile private var gatt: BluetoothGatt? = null
     @Volatile private var writeChar: BluetoothGattCharacteristic? = null
+    @Volatile private var usb: AmpUsbConnection? = null
     private var session: Job? = null
     private var scanStop: Job? = null
 
@@ -136,6 +148,71 @@ object AmpLink {
         if (address != null) {
             _state.update { it.copy(lastDevice = AmpDevice(prefs.getString(KEY_NAME, null) ?: address, address)) }
         }
+        val filter = IntentFilter().apply {
+            addAction(ACTION_USB_PERMISSION)
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        ContextCompat.registerReceiver(appContext, usbReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        usbAmp()?.let(::connectUsb)
+    }
+
+    // ---------------------------------------------------------------- USB
+
+    private fun usbManager(): UsbManager? = appContext.getSystemService(UsbManager::class.java)
+
+    /** The amp, if it's plugged in by USB. */
+    fun usbAmp(): UsbDevice? = runCatching { usbManager()?.deviceList?.values?.firstOrNull(Dtx480eHid::isAmp) }.getOrNull()
+
+    private val usbReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val device = usbDeviceExtra(intent)?.takeIf(Dtx480eHid::isAmp) ?: return
+            when (intent.action) {
+                ACTION_USB_PERMISSION ->
+                    if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) connectUsb(device)
+                    else _state.update { it.copy(message = "USB access to the amp wasn't allowed") }
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> connectUsb(device)
+                UsbManager.ACTION_USB_DEVICE_DETACHED ->
+                    if (_state.value.device?.let { it.usb && it.address == device.deviceName } == true) disconnect("The amp's USB cable was unplugged")
+            }
+        }
+    }
+
+    private fun usbDeviceExtra(intent: Intent): UsbDevice? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+        }
+
+    /**
+     * Connects to the amp over USB, replacing any Bluetooth link; asks for USB access first if the
+     * app doesn't have it yet (Android grants it without asking when the amp's plug-in opened the app).
+     */
+    fun connectUsb(device: UsbDevice) {
+        if (!::appContext.isInitialized || !Dtx480eHid.isAmp(device)) return
+        val current = _state.value
+        if (current.device?.let { it.usb && it.address == device.deviceName } == true && current.connection != AmpConnection.IDLE) return
+        val manager = usbManager() ?: return
+        if (!manager.hasPermission(device)) {
+            val intent = Intent(ACTION_USB_PERMISSION).setPackage(appContext.packageName)
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            manager.requestPermission(device, PendingIntent.getBroadcast(appContext, 0, intent, flags))
+            return
+        }
+        stopScan()
+        disconnect()
+        val amp = AmpDevice("DTX480E (USB)", device.deviceName, usb = true)
+        beginSession(amp)
+        val link = AmpUsbConnection.open(manager, device)
+        if (link == null) {
+            disconnect("Couldn't open the amp's USB port")
+            return
+        }
+        usb = link
+        link.startReading { bytes -> received(bytes) }
+        ready?.complete(true)
     }
 
     /** The runtime permissions scanning and connecting need on this Android version. */
@@ -206,14 +283,24 @@ object AmpLink {
         }
         appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString(KEY_ADDRESS, device.address).putString(KEY_NAME, device.name).apply()
+        beginSession(device)
+        gatt = remote.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+    }
+
+    /** A fresh session for [device]: it starts reading the amp once [ready] completes. */
+    private fun beginSession(device: AmpDevice) {
         reader.reset()
         while (replies.tryReceive().isSuccess) Unit
         synchronized(queueLock) { queue.clear() }
         ready = CompletableDeferred()
         _state.update {
-            AmpState(connection = AmpConnection.CONNECTING, device = device, lastDevice = device)
+            AmpState(
+                connection = AmpConnection.CONNECTING,
+                device = device,
+                lastDevice = if (device.usb) it.lastDevice else device,
+                links = it.links,
+            )
         }
-        gatt = remote.connectGatt(appContext, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
         session = scope.launch { runSession() }
     }
 
@@ -226,6 +313,8 @@ object AmpLink {
         }
         gatt = null
         writeChar = null
+        usb?.close()
+        usb = null
         ready?.complete(false)
         opDone?.complete(false)
         _state.update {
@@ -317,6 +406,10 @@ object AmpLink {
 
     private fun received(characteristic: BluetoothGattCharacteristic, value: ByteArray) {
         if (characteristic.uuid != NOTIFY) return
+        received(value)
+    }
+
+    private fun received(value: ByteArray) {
         synchronized(reader) { reader.feed(value) }.forEach { replies.trySend(it) }
     }
 
@@ -370,7 +463,12 @@ object AmpLink {
         return false
     }
 
-    private suspend fun sendFrame(frame: ByteArray): Boolean = gattOp.withLock {
+    private suspend fun sendFrame(frame: ByteArray): Boolean {
+        usb?.let { link -> return withContext(Dispatchers.IO) { link.send(frame) } }
+        return sendBle(frame)
+    }
+
+    private suspend fun sendBle(frame: ByteArray): Boolean = gattOp.withLock {
         val g = gatt ?: return false
         val c = writeChar ?: return false
         for (chunk in Dtx480eFrame.chunks(frame)) {

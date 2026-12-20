@@ -92,7 +92,10 @@ internal fun rememberAmpState(): AmpState {
 
 // ---------------------------------------------------------------- AMP: connect, source, volume
 
-/** Output › AMP: finding and connecting the amp, then its source, main volume and mute. */
+/**
+ * Output › AMP: connecting the amp (by USB when it's plugged in, else a Bluetooth scan), then its
+ * source, main volume and mute.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AmpConnectPage(modifier: Modifier = Modifier) = BmwDspTheme {
@@ -108,6 +111,10 @@ fun AmpConnectPage(modifier: Modifier = Modifier) = BmwDspTheme {
             when {
                 state.connection == AmpConnection.CONNECTING || state.connection == AmpConnection.LOADING || state.ready ->
                     GlassChip("DISCONNECT", { AmpLink.disconnect() }, arrow = false)
+                state.connection == AmpConnection.IDLE && AmpLink.usbAmp() != null -> {
+                    GlassChip("CONNECT USB", { AmpLink.usbAmp()?.let(AmpLink::connectUsb) }, arrow = false, accent = AmpAccent)
+                    if (granted == 1) GlassChip("SCAN", AmpLink::startScan, arrow = false)
+                }
                 granted == 0 -> GlassChip("ALLOW BLUETOOTH", { permissions.launch(AmpLink.requiredPermissions()) }, arrow = false, accent = AmpAccent)
                 state.connection == AmpConnection.SCANNING -> GlassChip("STOP", AmpLink::stopScan, arrow = false)
                 state.connection == AmpConnection.IDLE -> {
@@ -117,7 +124,7 @@ fun AmpConnectPage(modifier: Modifier = Modifier) = BmwDspTheme {
             }
         }
         state.message?.let { Text(it, color = Warn, fontSize = CarUi.MinText, modifier = Modifier.padding(top = 6.dp)) }
-        if (granted == 1 && !AmpLink.bluetoothOn()) {
+        if (granted == 1 && !AmpLink.bluetoothOn() && state.device?.usb != true) {
             Text("Bluetooth is off: turn it on to find the amp.", color = Warn, fontSize = CarUi.MinText, modifier = Modifier.padding(top = 6.dp))
         }
 
