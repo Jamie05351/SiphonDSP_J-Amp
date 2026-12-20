@@ -14,6 +14,17 @@ object Dtx480e {
     /** The outputs the amp's app reads and edits (its board has 8 in use). */
     const val OUTPUTS = 8
     const val EQ_BANDS = 31
+    /**
+     * The mixer's inputs as the amp's app labels them, in mix-byte order. The amp keeps 24 mix
+     * levels per output, but its app shows (and the hardware has) only these 14.
+     */
+    val MIXER_LABELS = listOf(
+        "HI 1", "HI 2", "HI 3", "HI 4",
+        "RCA1 L", "RCA1 R", "RCA2 L", "RCA2 R",
+        "BT L", "BT R", "OPT L", "OPT R", "USB L", "USB R",
+    )
+    /** A mix level: 0 (off) to 100 (full), in steps of 1. */
+    const val MIX_MAX = 100
     const val MIXER_INPUTS = 24
 
     /** The version string the amp reports must contain this, as its own app checks. */

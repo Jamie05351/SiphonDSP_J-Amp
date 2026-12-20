@@ -3,6 +3,14 @@ package app.siphondsp.compose.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import app.siphondsp.view.isHeadUnitDisplay
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -355,6 +363,107 @@ private fun FilterPanel(
             onPreview = { v -> onChange(freq, type, (v / 6f).roundToInt() - 1) },
             onCommit = { v -> onChange(freq, type, (v / 6f).roundToInt() - 1) },
         )
+    }
+}
+
+// ---------------------------------------------------------------- MIX: inputs into each output
+
+/**
+ * Output › AMP MIX: the amp's input mixer as a matrix, the eight outputs down the side and the 14
+ * inputs across, each cell an input's level (0-100) in that output. Tap a cell, then set it with
+ * the stepper below (or 0 / 50 / 100). The row picked is the output the other amp pages edit.
+ */
+@Composable
+fun AmpMixerPage(modifier: Modifier = Modifier) = BmwDspTheme {
+    val state = rememberAmpState()
+    val output = AmpSelection.output
+    var input by rememberSaveable { mutableIntStateOf(0) }
+    AmpOutputsOr(state, modifier) {
+        val headUnit = LocalContext.current.isHeadUnitDisplay()
+        val inputs = Dtx480e.MIXER_LABELS
+        // Room for 14 columns on the head unit; a phone scrolls them under a fixed output column.
+        val cellWidth = if (headUnit) 72.dp else 56.dp
+        val scroll = rememberScrollState()
+        Column(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("OUTPUT", color = Dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(MixRowLabelWidth))
+                Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(MixGap)) {
+                    inputs.forEachIndexed { i, label ->
+                        Text(label, color = if (i == input) Color.White else Dim, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(cellWidth))
+                    }
+                }
+            }
+            for (o in 0 until Dtx480e.OUTPUTS) {
+                val out = state.outputs[o] ?: continue
+                Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${o + 1} ${Dtx480e.roleLabel(state.system?.role(o) ?: 0)}",
+                        color = if (o == output) Color.White else Color(0xFFD7DCE2),
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(MixRowLabelWidth),
+                    )
+                    Row(Modifier.fillMaxHeight().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(MixGap)) {
+                        inputs.indices.forEach { i ->
+                            MixCell(out.mix[i], selected = o == output && i == input, Modifier.width(cellWidth).fillMaxHeight()) {
+                                AmpSelection.output = o
+                                input = i
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val level = state.outputs[output]?.mix?.getOrNull(input) ?: 0
+        fun set(v: Int) = AmpLink.setOutput(output) { o ->
+            o.copy(mix = o.mix.toMutableList().also { it[input] = v.coerceIn(0, Dtx480e.MIX_MAX) })
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                "${inputs[input]} → ${output + 1} ${Dtx480e.roleLabel(state.system?.role(output) ?: 0)}",
+                color = Color.White, fontSize = CarUi.MinText, fontWeight = FontWeight.Bold, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+            ValueStepper(
+                label = "Mix level",
+                value = level.toFloat(),
+                valueRange = 0f..Dtx480e.MIX_MAX.toFloat(),
+                step = 1f,
+                unit = "",
+                accentColor = AmpAccent,
+                onPreview = { set(it.roundToInt()) },
+                onCommit = { set(it.roundToInt()) },
+                boxWidth = 80.dp,
+                height = 44.dp,
+            )
+            listOf(0, 50, 100).forEach { v -> GlassChip("$v", { set(v) }, arrow = false, accent = if (level == v) AmpAccent else null) }
+        }
+    }
+}
+
+private val MixRowLabelWidth = 96.dp
+private val MixGap = 4.dp
+
+/** One mixer cell: the level, filled in proportion; off (0) stays dark. */
+@Composable
+private fun MixCell(level: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(6.dp)
+    val fraction = level / Dtx480e.MIX_MAX.toFloat()
+    Box(
+        modifier
+            .clip(shape)
+            .background(PanelFill)
+            .drawBehind { if (level > 0) drawRect(AmpAccent.copy(alpha = 0.18f + 0.5f * fraction)) }
+            .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else PanelEdge, shape)
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
+            .bmwFocusRing(source, cornerRadius = 6.dp)
+            .semantics { contentDescription = "Mix $level" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(if (level == 0) "–" else "$level", color = if (level == 0) Dim else Color.White, fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

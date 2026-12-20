@@ -33,6 +33,7 @@ import app.siphondsp.compose.controls.DspPagerArrows
 import app.siphondsp.compose.controls.DspColors
 import app.siphondsp.compose.controls.WorkspaceArt
 import app.siphondsp.compose.screens.AmpConnectPage
+import app.siphondsp.compose.screens.AmpMixerPage
 import app.siphondsp.compose.screens.AmpCrossoverPage
 import app.siphondsp.compose.screens.AmpOutputPage
 import app.siphondsp.compose.screens.CompressorBandsPage
@@ -89,7 +90,7 @@ object Routes {
     const val CROSSOVER_PAGE_COUNT = 2
 
     /** Output: the end-of-chain stages, the convolver, then Deep bass (after the master volume). */
-    const val OUTPUT_PAGE_COUNT = 4
+    const val OUTPUT_PAGE_COUNT = 5
 
     internal const val ARG_PAGE = "page"
 
@@ -331,15 +332,16 @@ internal fun OutputWorkspace() {
     val pagerState = rememberPagerState { Routes.OUTPUT_PAGE_COUNT }
     Workspace(
         current = DspDestination.OUTPUT,
-        toolbarActions = { PagerControls(pagerState, listOf("OUTPUT", "CONVOLVER", "DEEP BASS", "AMP"), WorkspaceArt.finder4, DspColors.Output) },
+        toolbarActions = { PagerControls(pagerState, listOf("OUTPUT", "CONVOLVER", "DEEP BASS", "AMP", "AMP MIX"), WorkspaceArt.finder5, DspColors.Output) },
     ) {
         HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
             when (page) {
                 0 -> HeadroomOutputScreen()
                 1 -> ConvolverScreen()
                 2 -> DeepBassScreen()
-                // The DTX480E itself: connect, source, its main volume and mute.
-                else -> AmpConnectPage()
+                // The DTX480E itself: connect, source, its main volume and mute; then its mixer.
+                3 -> AmpConnectPage()
+                else -> AmpMixerPage()
             }
         }
     }

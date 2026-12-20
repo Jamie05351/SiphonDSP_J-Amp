@@ -109,6 +109,10 @@ class AmpPagesRenderTest {
         compose.onNodeWithText("Connected to DTX480E").assertExists()
         compose.onNodeWithText("USB").assertExists()
         saveRender("$prefix-connect")
+        tab("AMP MIX", headUnit)
+        compose.onNodeWithText("USB L").assertExists()
+        compose.onNodeWithText("HI 1 → 1 FL TW").assertExists()
+        saveRender("$prefix-mix")
         close()
 
         open { AlignmentWorkspace(1) }
