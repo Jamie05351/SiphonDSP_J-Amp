@@ -56,9 +56,20 @@ data class AmpState(
     val system: AmpSystem? = null,
     /** The last problem, shown until the next connect. */
     val message: String? = null,
+    /** Linked L/R pairs, as [AmpPairs.key]s; kept in this app, not on the amp. */
+    val links: Set<Int> = emptySet(),
 ) {
     val ready: Boolean get() = connection == AmpConnection.READY
     val canWrite: Boolean get() = ready && !unrecognised
+
+    /** The output that pairs with [output] by speaker role, linked or not. */
+    fun partner(output: Int): Int? {
+        val sys = system ?: return null
+        return AmpPairs.partner(List(Dtx480e.OUTPUTS) { sys.role(it) }, output)
+    }
+
+    /** [partner] while the pair is linked, else null. */
+    fun linkedPartner(output: Int): Int? = partner(output)?.takeIf { AmpPairs.key(output, it) in links }
 }
 
 /**
@@ -81,6 +92,7 @@ object AmpLink {
     private const val PREFS = "external_amp"
     private const val KEY_ADDRESS = "address"
     private const val KEY_NAME = "name"
+    private const val KEY_LINKS = "links"
 
     private const val REPLY_TIMEOUT_MS = 3_000L
     private const val ATTEMPTS = 5
@@ -118,6 +130,8 @@ object AmpLink {
         if (::appContext.isInitialized) return
         appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val links = prefs.getStringSet(KEY_LINKS, emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }.toSet()
+        _state.update { it.copy(links = links) }
         val address = prefs.getString(KEY_ADDRESS, null)
         if (address != null) {
             _state.update { it.copy(lastDevice = AmpDevice(prefs.getString(KEY_NAME, null) ?: address, address)) }
@@ -421,33 +435,56 @@ object AmpLink {
         wake.trySend(Unit)
     }
 
-    /** Sets output [index]'s band [band]; the amp gets it as soon as the queue reaches it. */
-    fun setBand(index: Int, band: Int, value: AmpEqBand) {
-        val s = _state.value
-        val out = s.outputs.getOrNull(index) ?: return
-        if (!s.canWrite || out.bands[band] == value) return
-        val next = out.copy(bands = out.bands.toMutableList().also { it[band] = value })
-        _state.update { st -> st.copy(outputs = st.outputs.toMutableList().also { it[index] = next }) }
-        enqueue(Dtx480eCodec.writeBand(index, band, value))
+    /**
+     * Links or unlinks [output] with its L/R partner: while linked, an edit to either side follows to
+     * the other ([AmpPairs.mirror]). Turning the link on changes neither side.
+     */
+    fun setLinked(output: Int, linked: Boolean) {
+        val partner = _state.value.partner(output) ?: return
+        val key = AmpPairs.key(output, partner)
+        _state.update { it.copy(links = if (linked) it.links + key else it.links - key) }
+        if (::appContext.isInitialized) {
+            appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putStringSet(KEY_LINKS, _state.value.links.map { it.toString() }.toSet()).apply()
+        }
     }
 
-    /** Replaces output [index]'s level, delay, polarity, crossover or mix; only changed blocks are sent. */
-    fun setOutput(index: Int, change: (AmpOutput) -> AmpOutput) {
+    /** Sets output [index]'s band [band], and its linked partner's; the amp gets them as soon as the queue reaches them. */
+    fun setBand(index: Int, band: Int, value: AmpEqBand) =
+        setOutput(index) { it.copy(bands = it.bands.toMutableList().also { b -> b[band] = value }) }
+
+    /**
+     * Replaces output [index]'s level, delay, polarity, crossover, mix or EQ; only changed blocks are
+     * sent. With [mirror], the edit follows to a linked partner; bulk edits (copy an EQ, flat an
+     * output) pass false, since they set values rather than step them.
+     */
+    fun setOutput(index: Int, mirror: Boolean = true, change: (AmpOutput) -> AmpOutput) {
         val s = _state.value
         val old = s.outputs.getOrNull(index) ?: return
         if (!s.canWrite) return
         val new = change(old)
         if (new == old) return
-        _state.update { st -> st.copy(outputs = st.outputs.toMutableList().also { it[index] = new }) }
-        val writes = buildList {
-            if (Dtx480eCodec.basicPayload(new).contentEquals(Dtx480eCodec.basicPayload(old)).not()) add(Dtx480eCodec.writeBasic(index, new))
-            if (Dtx480eCodec.xoverPayload(new).contentEquals(Dtx480eCodec.xoverPayload(old)).not()) add(Dtx480eCodec.writeXover(index, new))
-            for (g in 0 until 3) {
-                if (new.mix.subList(g * 8, g * 8 + 8) != old.mix.subList(g * 8, g * 8 + 8)) add(Dtx480eCodec.writeMix(index, new, g))
-            }
-            new.bands.forEachIndexed { b, band -> if (band != old.bands[b]) add(Dtx480eCodec.writeBand(index, b, band)) }
+        val partner = if (mirror) s.linkedPartner(index) else null
+        val partnerOld = partner?.let { s.outputs[it] }
+        val partnerNew = partnerOld?.let { AmpPairs.mirror(old, new, it) }
+        _state.update { st ->
+            st.copy(outputs = st.outputs.toMutableList().also {
+                it[index] = new
+                if (partner != null && partnerNew != null) it[partner] = partnerNew
+            })
         }
+        val writes = writesFor(index, old, new) +
+            if (partner != null && partnerOld != null && partnerNew != null) writesFor(partner, partnerOld, partnerNew) else emptyList()
         enqueue(*writes.toTypedArray())
+    }
+
+    private fun writesFor(index: Int, old: AmpOutput, new: AmpOutput): List<Dtx480eRequest> = buildList {
+        if (Dtx480eCodec.basicPayload(new).contentEquals(Dtx480eCodec.basicPayload(old)).not()) add(Dtx480eCodec.writeBasic(index, new))
+        if (Dtx480eCodec.xoverPayload(new).contentEquals(Dtx480eCodec.xoverPayload(old)).not()) add(Dtx480eCodec.writeXover(index, new))
+        for (g in 0 until 3) {
+            if (new.mix.subList(g * 8, g * 8 + 8) != old.mix.subList(g * 8, g * 8 + 8)) add(Dtx480eCodec.writeMix(index, new, g))
+        }
+        new.bands.forEachIndexed { b, band -> if (band != old.bands[b]) add(Dtx480eCodec.writeBand(index, b, band)) }
     }
 
     /** Source, main volume or main mute. */

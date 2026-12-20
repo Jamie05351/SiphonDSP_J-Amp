@@ -85,7 +85,7 @@ class Dtx480eProtocolTest {
     fun `output block decodes and re-encodes field for field`() {
         val bands = List(Dtx480e.EQ_BANDS) { AmpEqBand(20 + it * 600, 600 + it - 15, 4 + it * 9, it % 3, it % 2) }
         val out = AmpOutput(
-            bands = bands, on = true, inverted = true, gain = 42, delay = 480, limiter = 300,
+            bands = bands, on = true, inverted = true, gain = 42, delay = 480, phase = 300,
             hpFreq = 80, hpType = 2, hpSlope = 3, lpFreq = 3500, lpType = 0, lpSlope = 8,
             mix = List(Dtx480e.MIXER_INPUTS) { if (it == 0) 100 else it },
         )

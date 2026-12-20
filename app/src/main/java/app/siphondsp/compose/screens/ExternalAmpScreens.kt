@@ -192,7 +192,10 @@ private fun statusLine(s: AmpState): String = when (s.connection) {
 
 // ---------------------------------------------------------------- OUTPUT: level, delay, phase
 
-/** Alignment › AMP: the selected output's on/off, polarity, level and delay; the strip shows all eight. */
+/**
+ * Alignment › AMP: the selected output's on/off, polarity, L/R link, level, delay and phase trim; the
+ * strip shows all eight, ⇄ marking a linked pair.
+ */
 @Composable
 fun AmpOutputPage(modifier: Modifier = Modifier) = BmwDspTheme {
     val state = rememberAmpState()
@@ -203,6 +206,7 @@ fun AmpOutputPage(modifier: Modifier = Modifier) = BmwDspTheme {
             "${o.gain} · ${fmt(o.delayMs, 2)} ms${if (o.inverted) " · 180°" else ""}${if (!o.on) " · MUTE" else ""}"
         }
         val out = state.outputs[selected] ?: return@AmpOutputsOr
+        val partner = state.partner(selected)
         Spacer(Modifier.height(12.dp))
         AmpPanel {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -228,11 +232,29 @@ fun AmpOutputPage(modifier: Modifier = Modifier) = BmwDspTheme {
                         segmentGap = 4.dp,
                     )
                 }
+                Column(Modifier.weight(1f)) {
+                    if (partner == null) {
+                        Label("LINK")
+                        Box(Modifier.height(44.dp), contentAlignment = Alignment.CenterStart) {
+                            Text("No L/R partner", color = Dim, fontSize = CarUi.MinDenseText)
+                        }
+                    } else {
+                        Label("LINK ⇄ ${ampOutputName(state, partner)}")
+                        BmwSegmentedControl(
+                            options = listOf("OFF", "ON"),
+                            selectedIndex = if (state.linkedPartner(selected) != null) 1 else 0,
+                            onSelect = { i -> AmpLink.setLinked(selected, i == 1) },
+                            optionAccents = listOf(Dim, DspColors.Delay),
+                            segmentHeight = 44.dp,
+                            segmentGap = 4.dp,
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Label("LEVEL (AMP SCALE 0–${Dtx480e.OUTPUT_GAIN_MAX})")
+                    Label("LEVEL (0–${Dtx480e.OUTPUT_GAIN_MAX})")
                     ValueStepper(
                         label = "Output level",
                         value = out.gain.toFloat(),
@@ -245,7 +267,7 @@ fun AmpOutputPage(modifier: Modifier = Modifier) = BmwDspTheme {
                     )
                 }
                 Column(Modifier.weight(1f)) {
-                    Label("DELAY  ·  ${distanceCm(out.delay)} cm")
+                    Label("DELAY · ${distanceCm(out.delay)} cm")
                     ValueStepper(
                         label = "Output delay",
                         value = out.delayMs,
@@ -257,6 +279,22 @@ fun AmpOutputPage(modifier: Modifier = Modifier) = BmwDspTheme {
                         onCommit = { v -> AmpLink.setOutput(selected) { it.copy(delay = msToSamples(v)) } },
                     )
                 }
+                Column(Modifier.weight(1f)) {
+                    Label("PHASE TRIM")
+                    ValueStepper(
+                        label = "Output phase trim",
+                        value = out.phase.toFloat(),
+                        valueRange = 0f..Dtx480e.PHASE_MAX.toFloat(),
+                        step = 1f,
+                        unit = "°",
+                        accentColor = DspColors.Delay,
+                        onPreview = { v -> AmpLink.setOutput(selected) { it.copy(phase = v.roundToInt()) } },
+                        onCommit = { v -> AmpLink.setOutput(selected) { it.copy(phase = v.roundToInt()) } },
+                    )
+                }
+            }
+            state.linkedPartner(selected)?.let { p ->
+                Caption("Linked: level, polarity, crossover and EQ steps follow to ${ampOutputName(state, p)}. Mute, delay and phase stay per side.", top = 12.dp)
             }
         }
     }
@@ -398,7 +436,7 @@ fun AmpMixerPage(modifier: Modifier = Modifier) = BmwDspTheme {
                 val out = state.outputs[o] ?: continue
                 Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "${o + 1} ${Dtx480e.roleLabel(state.system?.role(o) ?: 0)}",
+                        ampOutputName(state, o),
                         color = if (o == output) Color.White else Color(0xFFD7DCE2),
                         fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.width(MixRowLabelWidth),
@@ -421,7 +459,7 @@ fun AmpMixerPage(modifier: Modifier = Modifier) = BmwDspTheme {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                "${inputs[input]} → ${output + 1} ${Dtx480e.roleLabel(state.system?.role(output) ?: 0)}",
+                "${inputs[input]} → ${ampOutputName(state, output)}",
                 color = Color.White, fontSize = CarUi.MinText, fontWeight = FontWeight.Bold, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
@@ -497,7 +535,7 @@ private fun OutputStrip(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    "${i + 1} ${Dtx480e.roleLabel(state.system?.role(i) ?: 0)}",
+                    ampOutputName(state, i) + if (state.linkedPartner(i) != null) " ⇄" else "",
                     color = if (on) Color.White else Color(0xFFD7DCE2),
                     fontSize = CarUi.MinDenseText,
                     fontWeight = FontWeight.Bold,
@@ -515,6 +553,10 @@ private fun OutputStrip(
         }
     }
 }
+
+/** "1 FL TW": the output's number and speaker role. */
+internal fun ampOutputName(state: AmpState, output: Int): String =
+    "${output + 1} ${Dtx480e.roleLabel(state.system?.role(output) ?: 0)}"
 
 /** [content] once the amp's outputs are read, else a line pointing to the AMP page. */
 @Composable

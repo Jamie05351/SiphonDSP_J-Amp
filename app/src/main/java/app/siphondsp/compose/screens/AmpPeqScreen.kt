@@ -324,13 +324,15 @@ private fun AmpBandChip(number: Int, band: AmpEqBand, selected: Boolean, onClick
 
 /**
  * The AMP toolbar's output picker, at the Pre EQ label's place: ‹ AMP · 1 FL TW ›, and a ⋯ menu to
- * copy this output's EQ to another output or set it flat.
+ * link it with its L/R partner, copy its EQ to another output or set it flat. ⇄ marks a linked output.
  */
 @Composable
 internal fun AmpEqOutputPicker(modifier: Modifier = Modifier, showMenu: Boolean = true) {
     val state = rememberAmpState()
     val output = AmpSelection.output
-    val name = "${output + 1} ${Dtx480e.roleLabel(state.system?.role(output) ?: 0)}"
+    val name = ampOutputName(state, output)
+    val partner = state.partner(output)
+    val linked = state.linkedPartner(output) != null
     var more by remember { mutableStateOf(false) }
     var copyMenu by remember { mutableStateOf(false) }
     var confirmFlat by remember { mutableStateOf(false) }
@@ -340,6 +342,12 @@ internal fun AmpEqOutputPicker(modifier: Modifier = Modifier, showMenu: Boolean 
             PeqIconButton("⋯", "More: copy or flatten this output's EQ", { more = true }, Modifier.fillMaxSize(),
                 enabled = usable && state.canWrite)
             GlassMenu(expanded = more, onDismissRequest = { more = false }) {
+                if (partner != null) {
+                    GlassItem(if (linked) "Unlink from ${ampOutputName(state, partner)}" else "Link with ${ampOutputName(state, partner)}") {
+                        more = false; AmpLink.setLinked(output, !linked)
+                    }
+                    GlassDivider()
+                }
                 GlassItem("Copy this EQ to ›") { more = false; copyMenu = true }
                 GlassDivider()
                 GlassItem("Flat this output…", icon = R.drawable.ic_twotone_delete_24dp, danger = true) {
@@ -350,10 +358,10 @@ internal fun AmpEqOutputPicker(modifier: Modifier = Modifier, showMenu: Boolean 
                 GlassNote("Copy ${name}'s 31 bands to:")
                 for (target in 0 until Dtx480e.OUTPUTS) {
                     if (target == output) continue
-                    GlassItem("${target + 1} ${Dtx480e.roleLabel(state.system?.role(target) ?: 0)}") {
+                    GlassItem(ampOutputName(state, target)) {
                         copyMenu = false
                         val source = AmpLink.state.value.outputs.getOrNull(output) ?: return@GlassItem
-                        AmpLink.setOutput(target) { it.copy(bands = source.bands) }
+                        AmpLink.setOutput(target, mirror = false) { it.copy(bands = source.bands) }
                     }
                 }
             }
@@ -368,14 +376,15 @@ internal fun AmpEqOutputPicker(modifier: Modifier = Modifier, showMenu: Boolean 
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
             Text("AMP", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.12.em, maxLines = 1)
-            Text(if (usable) name else "—", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+            Text(if (!usable) "—" else if (linked) "$name ⇄" else name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         PickerArrow("›", "Next output", usable && output < Dtx480e.OUTPUTS - 1) { AmpSelection.output = output + 1 }
     }
     if (confirmFlat) {
+        val pair = state.linkedPartner(output)
         GlassDialog(
-            title = "Flat output $name?",
+            title = if (pair != null) "Flat $name and ${ampOutputName(state, pair)}?" else "Flat output $name?",
             icon = R.drawable.ic_twotone_delete_24dp,
             danger = true,
             onDismissRequest = { confirmFlat = false },
@@ -383,10 +392,17 @@ internal fun AmpEqOutputPicker(modifier: Modifier = Modifier, showMenu: Boolean 
                 GlassButton("Cancel", GlassButtonKind.Cancel) { confirmFlat = false },
                 GlassButton("Flat", GlassButtonKind.Danger) {
                     confirmFlat = false
-                    AmpLink.setOutput(output) { o -> o.copy(bands = o.bands.map { it.withGainDb(0f) }) }
+                    for (o in listOfNotNull(output, pair)) {
+                        AmpLink.setOutput(o, mirror = false) { out -> out.copy(bands = out.bands.map { it.withGainDb(0f) }) }
+                    }
                 },
             ),
-        ) { GlassDialogText("Set all 31 of this output's bands on the amp to 0 dB? Their frequencies and widths stay.") }
+        ) {
+            GlassDialogText(
+                if (pair != null) "Set all 31 bands of both linked outputs on the amp to 0 dB? Their frequencies and widths stay."
+                else "Set all 31 of this output's bands on the amp to 0 dB? Their frequencies and widths stay.",
+            )
+        }
     }
 }
 

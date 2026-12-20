@@ -55,6 +55,7 @@ object Dtx480e {
 
     const val MAIN_VOLUME_MAX = 66
     const val OUTPUT_GAIN_MAX = 60
+    const val PHASE_MAX = 360
     const val DELAY_MAX_SAMPLES = 960
     const val SAMPLE_RATE = 48_000
 
@@ -121,8 +122,8 @@ data class AmpOutput(
     val gain: Int,
     /** In samples at 48 kHz, 0..[Dtx480e.DELAY_MAX_SAMPLES]. */
     val delay: Int,
-    /** Kept as read (the output limiter's threshold, which the amp's app doesn't show). */
-    val limiter: Int,
+    /** Phase trim in degrees, 0..[Dtx480e.PHASE_MAX] (the amp app's "phase tuning"). */
+    val phase: Int,
     val hpFreq: Int,
     val hpType: Int,
     val hpSlope: Int,
@@ -199,7 +200,7 @@ object Dtx480eCodec {
             inverted = p.u8(basic + 1) != 0,
             gain = p.u16(basic + 2),
             delay = p.u16(basic + 4),
-            limiter = p.u16(basic + 6),
+            phase = p.u16(basic + 6),
             hpFreq = p.u16(xover),
             hpType = p.u8(xover + 2),
             hpSlope = p.u8(xover + 3),
@@ -216,7 +217,7 @@ object Dtx480eCodec {
 
     fun basicPayload(o: AmpOutput) = ByteArray(8).apply {
         this[0] = if (o.on) 1 else 0; this[1] = if (o.inverted) 1 else 0
-        put16(2, o.gain); put16(4, o.delay); put16(6, o.limiter)
+        put16(2, o.gain); put16(4, o.delay); put16(6, o.phase)
     }
 
     fun xoverPayload(o: AmpOutput) = ByteArray(8).apply {

@@ -15,6 +15,8 @@ import app.siphondsp.amp.AmpConnection
 import app.siphondsp.amp.AmpDevice
 import app.siphondsp.amp.AmpEqBand
 import app.siphondsp.amp.AmpLink
+import app.siphondsp.amp.AmpPairs
+import org.junit.Assert.assertEquals
 import app.siphondsp.amp.AmpOutput
 import app.siphondsp.amp.AmpState
 import app.siphondsp.amp.AmpSystem
@@ -57,7 +59,7 @@ class AmpPagesRenderTest {
             AmpEqBand(listOf(20, 25, 31, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000)[b],
                 if (b % 5 == i % 5) 570 else 600, 95, 0, 0)
         },
-        on = i != 7, inverted = i == 3, gain = 40 + i, delay = i * 37, limiter = 0,
+        on = i != 7, inverted = i == 3, gain = 40 + i, delay = i * 37, phase = (i * 45) % 360,
         hpFreq = if (i < 2) 3500 else 80, hpType = 0, hpSlope = 3,
         lpFreq = if (i >= 6) 80 else 20000, lpType = 0, lpSlope = if (i >= 6) 3 else 8,
         mix = List(Dtx480e.MIXER_INPUTS) { if (it == i % 2) 100 else 0 },
@@ -66,6 +68,8 @@ class AmpPagesRenderTest {
     @Before
     fun connected() {
         AmpSelection.output = 0
+        // First, so its read of the saved links can't replace the links shown below.
+        AmpLink.init(androidx.test.core.app.ApplicationProvider.getApplicationContext())
         AmpLink.showForTest(
             AmpState(
                 connection = AmpConnection.READY,
@@ -76,6 +80,7 @@ class AmpPagesRenderTest {
                     main = byteArrayOf(5, 0, 50, 0, 0, 1, 0, 0),
                     speakers = ByteArray(32).also { s -> listOf(1, 7, 2, 8, 3, 9, 22, 23).forEachIndexed { i, r -> s[i] = r.toByte() } },
                 ),
+                links = setOf(AmpPairs.key(0, 1)),
             ),
         )
     }
@@ -117,8 +122,14 @@ class AmpPagesRenderTest {
 
         open { AlignmentWorkspace(1) }
         compose.onAllNodesWithText("POLARITY")[0].assertExists()
-        compose.onAllNodesWithText("1 FL TW")[0].assertExists()
+        compose.onNodeWithText("1 FL TW ⇄").assertExists()
+        compose.onNodeWithText("LINK ⇄ 2 FR TW").assertExists()
+        compose.onNodeWithText("PHASE TRIM").assertExists()
         saveRender("$prefix-output")
+        // Linked: a level step on 1 FL TW follows to 2 FR TW; delay doesn't.
+        AmpLink.setOutput(0) { it.copy(gain = it.gain + 3, delay = 100) }
+        assertEquals(44, AmpLink.state.value.outputs[1]?.gain)
+        assertEquals(37, AmpLink.state.value.outputs[1]?.delay)
         close()
 
         open { CrossoverWorkspace() }
@@ -140,7 +151,7 @@ class AmpPagesRenderTest {
         compose.onNodeWithTag("amp-eq-graph").assertExists()
         compose.onNodeWithTag("amp-eq-band-bar").assertExists()
         saveRender("$prefix-eq")
-        compose.onNodeWithText("1 FL TW").assertExists()
+        compose.onNodeWithText("1 FL TW ⇄").assertExists()
         // A band chip opens its quick-edit panel; the toolbar's › moves to the next output.
         compose.onNodeWithContentDescription("Band 1").performClick()
         compose.waitForIdle()
@@ -149,7 +160,7 @@ class AmpPagesRenderTest {
         saveRender("$prefix-eq-band")
         compose.onNodeWithContentDescription("Next output").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("2 FR TW").assertExists()
+        compose.onNodeWithText("2 FR TW ⇄").assertExists()
     }
 
     @Test
