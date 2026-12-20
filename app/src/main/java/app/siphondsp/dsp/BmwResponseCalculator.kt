@@ -48,8 +48,8 @@ class BmwResponseCalculator(private val pointCount: Int = 192) {
     private val cos2W = DoubleArray(pointCount)
     private val sin2W = DoubleArray(pointCount)
 
-    // DC blocker + up to 16 Pre EQ bands, per channel.
-    private val preEqCascade = arrayOf(BiquadCascade(20), BiquadCascade(20))
+    // Room for the DTX480E's 31 bands per output (its PEQ view draws with this too) plus the DC blocker.
+    private val preEqCascade = arrayOf(BiquadCascade(PRE_EQ_SECTIONS), BiquadCascade(PRE_EQ_SECTIONS))
     // Tilt (4 shelves) + Deep bass (1 bell).
     private val tiltCascade = BiquadCascade(5)
 
@@ -224,5 +224,6 @@ class BmwResponseCalculator(private val pointCount: Int = 192) {
         }
 
         private const val DC_BLOCKER_HZ = 3.0  // native DcBlocker::kCornerHz
+        private const val PRE_EQ_SECTIONS = 40
     }
 }

@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
+import android.hardware.usb.UsbManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -27,11 +28,12 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import app.siphondsp.R
-import app.siphondsp.compose.home.HomeRoute
-import app.siphondsp.compose.launcher.LauncherHost
+import app.siphondsp.amp.AmpLink
 import app.siphondsp.compose.dialogs.AppDialog
 import app.siphondsp.compose.dialogs.AppDialogHost
 import app.siphondsp.compose.dialogs.AppDialogs
+import app.siphondsp.compose.home.HomeRoute
+import app.siphondsp.compose.launcher.LauncherHost
 import app.siphondsp.compose.nav.AppNavHost
 import app.siphondsp.compose.nav.Routes
 import app.siphondsp.compose.screens.AppCompatRequest
@@ -96,6 +98,7 @@ class MainActivity : BaseActivity() {
             requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         mediaProjectionManager = getSystemService<MediaProjectionManager>()!!
+        connectAmpIfPlugged(intent)
 
         // Where the graph starts: the setup wizard while permissions are missing, the
         // "incompatible app" screen when opened for it, otherwise the front page.
@@ -205,7 +208,15 @@ class MainActivity : BaseActivity() {
                 autoStartEngine = false
                 navController?.navigate(Routes.onboarding(fixPerms = true)) { launchSingleTop = true }
             }
+            else -> connectAmpIfPlugged(intent)
         }
+    }
+
+    /** Plugging the DTX480E in opens the app (its manifest filter), which then connects it by USB. */
+    private fun connectAmpIfPlugged(intent: Intent?) {
+        if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
+        AmpLink.init(this)
+        AmpLink.usbAmp()?.let(AmpLink::connectUsb)
     }
 
     private var systemBarsHidden = false

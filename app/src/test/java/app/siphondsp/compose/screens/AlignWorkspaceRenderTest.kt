@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.core.view.drawToBitmap
 import app.siphondsp.compose.nav.AlignmentWorkspace
@@ -63,7 +64,7 @@ class AlignWorkspaceRenderTest {
     }
 
     @Test
-    fun xoverIsTiltOnly() {
+    fun xoverIsTiltThenTheAmp() {
         val c = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controller = c
         c.get().setContent {
@@ -74,6 +75,10 @@ class AlignWorkspaceRenderTest {
         compose.onNodeWithText("TONALITY TILT").assertIsDisplayed()
         compose.onAllNodesWithText("Low lowpass").assertCountEquals(0)
         saveRender("xover-tilt")
+        // The crossover itself is in the amp now: its page, with no amp connected.
+        compose.onNodeWithText("AMP").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Connect the amp first: Output › AMP.").assertExists()
     }
 
     @Test

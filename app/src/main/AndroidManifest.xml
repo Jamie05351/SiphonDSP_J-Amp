@@ -21,6 +21,17 @@
          Usage access. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
+    <!-- The external amp's Bluetooth LE control link (amp/AmpLink.kt). Android 12+ asks for SCAN
+         and CONNECT; before that, a LE scan needs fine location. Scans aren't used for location. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <!-- The DTX480E amp's USB port (optional: Bluetooth works without it). -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <permission
         android:name="${applicationId}.permission.SET_POWER_STATE"
         android:protectionLevel="signature" />
@@ -83,6 +94,14 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
+
+            <!-- Plugging the DTX480E in by USB opens the app and connects it (amp/AmpUsb.kt). -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/amp_usb_device" />
 
             <intent-filter>
                 <action android:name="android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL" />

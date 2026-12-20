@@ -25,7 +25,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/** Output: the gain budget page, Convolver and Deep bass -- head unit and phone landscape. */
+/** Output: the gain budget page, Convolver, Deep bass and the amp -- head unit and phone landscape. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w1280dp-h480dp-land-mdpi")
@@ -72,17 +72,20 @@ class OutputWorkspaceRenderTest {
         next("DEEP BASS", headUnit)
         compose.onAllNodesWithText("Strength")[0].assertExists()
         saveRender("$prefix-deepbass")
+        next("AMP", headUnit)
+        compose.onNodeWithText("Amp not connected").assertExists()
+        saveRender("$prefix-amp")
     }
 
     @Test
-    fun headUnitWalksTheThreePages() {
+    fun headUnitWalksTheFourPages() {
         walkThePages("output", headUnit = true)
         compose.onNodeWithText("OUTPUT").assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "w800dp-h400dp-land-mdpi")
-    fun phoneLandscapeWalksTheThreePages() = walkThePages("phone-output", headUnit = false)
+    fun phoneLandscapeWalksTheFourPages() = walkThePages("phone-output", headUnit = false)
 
     private fun saveRender(name: String) {
         val bitmap = controller!!.get().window.decorView.drawToBitmap()

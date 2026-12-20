@@ -36,8 +36,9 @@ object WorkspaceArt {
      *  until its CENTRE page made it five.) */
     val finder4 = Frac(0.57f, FinderY, 0.40f, 0.0693f)
 
-    /** The 5-segment page finder. */
-    val finder5 = Frac(0.52f, FinderY, 0.45f, 0.0693f)
+    /** The 5-segment page finder (Output with the amp's AMP and AMP MIX). Same box as [finder4], so it
+     *  clears the status strip's DSP readout; [DspPageFinder] shrinks the labels to fit. */
+    val finder5 = Frac(0.57f, FinderY, 0.40f, 0.0693f)
 
     /** The 6-segment page finder (Dynamics: OVERVIEW, B1-B4, LIMITERS). Starts where the 5-segment
      *  one does, past the status strip's widest reach (dsp_status_strip_margin_start +
