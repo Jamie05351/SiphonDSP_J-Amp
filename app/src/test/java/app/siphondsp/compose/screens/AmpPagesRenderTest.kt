@@ -16,6 +16,7 @@ import app.siphondsp.amp.AmpDevice
 import app.siphondsp.amp.AmpEqBand
 import app.siphondsp.amp.AmpLink
 import app.siphondsp.amp.AmpPairs
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import app.siphondsp.amp.AmpOutput
 import app.siphondsp.amp.AmpState
@@ -78,6 +79,7 @@ class AmpPagesRenderTest {
                 outputs = List(Dtx480e.OUTPUTS) { output(it) },
                 system = AmpSystem(
                     main = byteArrayOf(5, 0, 50, 0, 0, 1, 0, 0),
+                    sourceLevels = byteArrayOf(80, 80, 80, 80, 80, 80, 0, 0),
                     speakers = ByteArray(32).also { s -> listOf(1, 7, 2, 8, 3, 9, 22, 23).forEachIndexed { i, r -> s[i] = r.toByte() } },
                 ),
                 links = setOf(AmpPairs.key(0, 1)),
@@ -112,8 +114,22 @@ class AmpPagesRenderTest {
         open { OutputWorkspace() }
         repeat(3) { tab("AMP", headUnit) }
         compose.onNodeWithText("Connected to DTX480E").assertExists()
-        compose.onNodeWithText("USB").assertExists()
+        compose.onAllNodesWithText("USB")[0].assertExists()
         saveRender("$prefix-connect")
+        compose.onNodeWithContentDescription("Output 1 role").performScrollTo()
+        compose.onNodeWithText("INPUT LEVELS").assertExists()
+        compose.waitForIdle()
+        saveRender("$prefix-setup")
+        // Output 3 (FL MID) → C TW, with the role's crossover.
+        compose.onNodeWithContentDescription("Output 3 role").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Output 3 plays:").assertExists()
+        compose.onNodeWithText("C TW").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Role + defaults").performClick()
+        compose.waitForIdle()
+        assertEquals(19, AmpLink.state.value.system?.role(2))
+        assertEquals(4000, AmpLink.state.value.outputs[2]?.hpFreq)
         tab("AMP MIX", headUnit)
         compose.onNodeWithText("USB L").assertExists()
         compose.onNodeWithText("HI 1 → 1 FL TW").assertExists()

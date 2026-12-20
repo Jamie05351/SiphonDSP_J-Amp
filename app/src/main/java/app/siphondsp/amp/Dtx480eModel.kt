@@ -56,6 +56,8 @@ object Dtx480e {
     const val MAIN_VOLUME_MAX = 66
     const val OUTPUT_GAIN_MAX = 60
     const val PHASE_MAX = 360
+    /** Each source's input level (system block 149), 0..100 in the amp's app. */
+    const val INPUT_LEVEL_MAX = 100
     const val DELAY_MAX_SAMPLES = 960
     const val SAMPLE_RATE = 48_000
 
@@ -163,6 +165,15 @@ data class AmpSystem(
     /** A password is set on the amp (its app then asks for it before editing). */
     val locked: Boolean get() = misc.u8(4) or misc.u8(5) or misc.u8(6) or misc.u8(7) != 0
 
+    /** Source [source]'s input level ([Dtx480e.SOURCES] order), 0..[Dtx480e.INPUT_LEVEL_MAX]. */
+    fun inputLevel(source: Int): Int = sourceLevels.u8(source)
+
+    fun withInputLevel(source: Int, level: Int) =
+        copy(sourceLevels = sourceLevels.copyOf(8).also { it[source] = level.coerceIn(0, Dtx480e.INPUT_LEVEL_MAX).toByte() })
+
+    fun withRole(output: Int, role: Int) =
+        copy(speakers = speakers.copyOf(32).also { it[output] = role.coerceIn(0, Dtx480e.SPEAKER_ROLES.size - 1).toByte() })
+
     fun withSource(source: Int) = copy(main = main.copyOf().also { it[0] = source.toByte() })
     fun withMainVolume(v: Int) = copy(main = main.copyOf().also { it.put16(2, v.coerceIn(0, Dtx480e.MAIN_VOLUME_MAX)) })
     fun withMuted(m: Boolean) = copy(main = main.copyOf().also { it[5] = if (m) 0 else 1 })
@@ -255,4 +266,6 @@ object Dtx480eCodec {
     fun writeXover(output: Int, o: AmpOutput) = write(Dtx480e.DATA_OUTPUT, output, Dtx480e.OUT_XOVER, xoverPayload(o))
     fun writeMix(output: Int, o: AmpOutput, group: Int) = write(Dtx480e.DATA_OUTPUT, output, Dtx480e.OUT_MIX_1 + group, mixPayload(o, group))
     fun writeMain(s: AmpSystem) = write(Dtx480e.DATA_SYSTEM, Dtx480e.SYS_MAIN, 0, s.main.copyOf())
+    fun writeSpeakers(s: AmpSystem) = write(Dtx480e.DATA_SYSTEM, Dtx480e.SYS_SPEAKERS, 0, s.speakers.copyOf(32))
+    fun writeInputLevels(s: AmpSystem) = write(Dtx480e.DATA_SYSTEM, Dtx480e.SYS_SOURCE_LEVELS, 0, s.sourceLevels.copyOf(8))
 }

@@ -3,16 +3,9 @@ package app.siphondsp.compose.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import app.siphondsp.view.isHeadUnitDisplay
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +15,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,32 +29,49 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.siphondsp.R
 import app.siphondsp.amp.AmpConnection
 import app.siphondsp.amp.AmpLink
 import app.siphondsp.amp.AmpOutput
+import app.siphondsp.amp.AmpRoles
 import app.siphondsp.amp.AmpState
+import app.siphondsp.amp.AmpSystem
 import app.siphondsp.amp.Dtx480e
 import app.siphondsp.compose.controls.BmwSegmentedControl
 import app.siphondsp.compose.controls.CarUi
 import app.siphondsp.compose.controls.DspColors
+import app.siphondsp.compose.controls.GlassButton
+import app.siphondsp.compose.controls.GlassButtonKind
 import app.siphondsp.compose.controls.GlassChip
+import app.siphondsp.compose.controls.GlassDialog
+import app.siphondsp.compose.controls.GlassDialogText
+import app.siphondsp.compose.controls.GlassItem
+import app.siphondsp.compose.controls.GlassMenu
+import app.siphondsp.compose.controls.GlassNote
 import app.siphondsp.compose.controls.ValueStepper
 import app.siphondsp.compose.controls.bmwFocusRing
 import app.siphondsp.compose.theme.BmwDspTheme
+import app.siphondsp.view.isHeadUnitDisplay
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -185,6 +196,109 @@ fun AmpConnectPage(modifier: Modifier = Modifier) = BmwDspTheme {
                     )
                 }
             }
+            Spacer(Modifier.height(12.dp))
+            InputLevelsPanel(system)
+            Spacer(Modifier.height(12.dp))
+            SpeakerRolesPanel(state, system)
+        }
+    }
+}
+
+/** Each source's input level into the amp (its app's "Input Source volume"), three to a row. */
+@Composable
+private fun InputLevelsPanel(system: AmpSystem) {
+    AmpPanel {
+        Label("INPUT LEVELS")
+        for (row in Dtx480e.SOURCES.indices.chunked(3)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                for (source in row) {
+                    Column(Modifier.weight(1f)) {
+                        Text(Dtx480e.SOURCES[source], color = Dim, fontSize = CarUi.MinDenseText, modifier = Modifier.padding(bottom = 4.dp))
+                        ValueStepper(
+                            label = "${Dtx480e.SOURCES[source]} input level",
+                            value = system.inputLevel(source).toFloat(),
+                            valueRange = 0f..Dtx480e.INPUT_LEVEL_MAX.toFloat(),
+                            step = 1f,
+                            unit = "",
+                            accentColor = AmpAccent,
+                            onPreview = { v -> AmpLink.setSystem { it.withInputLevel(source, v.roundToInt()) } },
+                            onCommit = { v -> AmpLink.setSystem { it.withInputLevel(source, v.roundToInt()) } },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Each output's speaker role: tap an output, pick its role. Roles another output's role conflicts
+ * with are greyed out, as in the amp's app; a new role can also bring that role's crossover and mix.
+ */
+@Composable
+private fun SpeakerRolesPanel(state: AmpState, system: AmpSystem) {
+    val roles = List(Dtx480e.OUTPUTS) { system.role(it) }
+    var menuFor by remember { mutableIntStateOf(-1) }
+    var pending by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    AmpPanel {
+        Label("SPEAKER ROLES")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (output in 0 until Dtx480e.OUTPUTS) {
+                Box(Modifier.weight(1f)) {
+                    val shape = RoundedCornerShape(10.dp)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CarUi.MinTouch + 8.dp)
+                            .clip(shape)
+                            .background(PanelFill)
+                            .border(1.dp, PanelEdge, shape)
+                            .clickable(enabled = state.canWrite, role = Role.Button) { menuFor = output }
+                            .padding(horizontal = 6.dp, vertical = 5.dp)
+                            .semantics { contentDescription = "Output ${output + 1} role" },
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text("OUT ${output + 1}", color = Dim, fontSize = 12.sp, maxLines = 1)
+                        Text(
+                            Dtx480e.roleLabel(roles[output]),
+                            color = Color.White, fontSize = CarUi.MinDenseText, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    GlassMenu(expanded = menuFor == output, onDismissRequest = { menuFor = -1 }) {
+                        GlassNote("Output ${output + 1} plays:")
+                        Dtx480e.SPEAKER_ROLES.forEachIndexed { role, label ->
+                            GlassItem(
+                                if (role == 0) "Unused" else label,
+                                enabled = AmpRoles.allowed(roles, output, role),
+                                checked = role == roles[output],
+                            ) {
+                                menuFor = -1
+                                if (role != roles[output]) pending = output to role
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Caption("A role another output's role covers is greyed out (FL FULL covers FL TW, FL MID and FL WOOF). Roles pair the L/R link.")
+    }
+    pending?.let { (output, role) ->
+        val name = "${output + 1} ${Dtx480e.roleLabel(role)}"
+        GlassDialog(
+            title = "Output ${output + 1} → ${Dtx480e.roleLabel(role)}",
+            icon = R.drawable.ic_twotone_settings_backup_restore_24dp,
+            onDismissRequest = { pending = null },
+            buttons = listOf(
+                GlassButton("Cancel", GlassButtonKind.Cancel) { pending = null },
+                GlassButton("Role only", GlassButtonKind.Primary) { pending = null; AmpLink.setRole(output, role, defaults = false) },
+                GlassButton("Role + defaults", GlassButtonKind.Primary) { pending = null; AmpLink.setRole(output, role, defaults = true) },
+            ),
+        ) {
+            GlassDialogText(
+                "\"Role + defaults\" also sets $name's crossover and input mix to what the amp's app gives that role, " +
+                    "replacing their current settings. \"Role only\" keeps them.",
+            )
         }
     }
 }

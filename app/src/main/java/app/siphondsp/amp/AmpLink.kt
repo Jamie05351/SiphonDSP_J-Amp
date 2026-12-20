@@ -585,15 +585,32 @@ object AmpLink {
         new.bands.forEachIndexed { b, band -> if (band != old.bands[b]) add(Dtx480eCodec.writeBand(index, b, band)) }
     }
 
-    /** Source, main volume or main mute. */
+    /** Source, main volume, main mute, speaker roles or input levels: each changed block is sent. */
     fun setSystem(change: (AmpSystem) -> AmpSystem) {
         val s = _state.value
         val old = s.system ?: return
         if (!s.canWrite) return
         val new = change(old)
-        if (new.main.contentEquals(old.main)) return
-        mainEditedAt = SystemClock.elapsedRealtime()
+        val writes = buildList {
+            if (!new.main.contentEquals(old.main)) add(Dtx480eCodec.writeMain(new))
+            if (!new.speakers.contentEquals(old.speakers)) add(Dtx480eCodec.writeSpeakers(new))
+            if (!new.sourceLevels.contentEquals(old.sourceLevels)) add(Dtx480eCodec.writeInputLevels(new))
+        }
+        if (writes.isEmpty()) return
+        if (!new.main.contentEquals(old.main)) mainEditedAt = SystemClock.elapsedRealtime()
         _state.update { it.copy(system = new) }
-        enqueue(Dtx480eCodec.writeMain(new))
+        enqueue(*writes.toTypedArray())
+    }
+
+    /**
+     * Gives [output] speaker role [role]; with [defaults], also the crossover and input mix the amp's
+     * app gives that role ([AmpRoles.withDefaults]). A role another output's role conflicts with is
+     * refused, as in the amp's app.
+     */
+    fun setRole(output: Int, role: Int, defaults: Boolean) {
+        val sys = _state.value.system ?: return
+        if (!AmpRoles.allowed(List(Dtx480e.OUTPUTS) { sys.role(it) }, output, role)) return
+        setSystem { it.withRole(output, role) }
+        if (defaults) setOutput(output, mirror = false) { AmpRoles.withDefaults(it, role) }
     }
 }
