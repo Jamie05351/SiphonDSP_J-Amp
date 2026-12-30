@@ -71,6 +71,7 @@ import app.siphondsp.compose.controls.GlassNote
 import app.siphondsp.compose.controls.ValueStepper
 import app.siphondsp.compose.controls.bmwFocusRing
 import app.siphondsp.compose.theme.BmwDspTheme
+import app.siphondsp.usbaudio.UsbAudioProbe
 import app.siphondsp.view.isHeadUnitDisplay
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -200,6 +201,36 @@ fun AmpConnectPage(modifier: Modifier = Modifier) = BmwDspTheme {
             InputLevelsPanel(system)
             Spacer(Modifier.height(12.dp))
             SpeakerRolesPanel(state, system)
+        }
+        Spacer(Modifier.height(12.dp))
+        UsbAudioPanel()
+    }
+}
+
+/**
+ * The USB audio devices plugged in and what each can play: the first step towards the app driving
+ * the amp's USB audio input itself. Reading them doesn't take them from Android.
+ */
+@Composable
+private fun UsbAudioPanel() {
+    val context = LocalContext.current
+    val reports by UsbAudioProbe.reports.collectAsStateWithLifecycle()
+    AmpPanel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Label("USB AUDIO OUTPUT") }
+            GlassChip(if (reports == null) "READ USB AUDIO" else "READ AGAIN", { UsbAudioProbe.probe(context) }, arrow = false, accent = AmpAccent)
+        }
+        val list = reports
+        when {
+            list == null -> Caption("Reads what the amp's USB audio input can play: rates, bit depths and how it keeps time.")
+            list.isEmpty() -> Caption("No USB audio device is plugged in.")
+            else -> for (report in list) {
+                Column(Modifier.padding(top = 8.dp)) {
+                    for ((i, line) in report.lines().withIndex()) {
+                        Text(line, color = if (i == 0) Color.White else Dim, fontSize = CarUi.MinText)
+                    }
+                }
+            }
         }
     }
 }
